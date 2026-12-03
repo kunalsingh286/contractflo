@@ -18,6 +18,16 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     API_V1_PREFIX: str = "/api/v1"
 
+    @field_validator("API_V1_PREFIX", mode="before")
+    @classmethod
+    def normalize_api_prefix(cls, v: object) -> str:
+        raw = str(v).strip().strip('"').strip("'") if v is not None else ""
+        if not raw or raw == "/":
+            return "/api/v1"
+        if not raw.startswith("/"):
+            raw = "/" + raw
+        return raw.rstrip("/") or "/api/v1"
+
     # Supports JSON list, "*", or comma-separated origins (NoDecode bypasses pre-validator json.loads)
     CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 

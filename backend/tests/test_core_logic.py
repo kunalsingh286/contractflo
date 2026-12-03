@@ -84,3 +84,7 @@ def test_cors_origins_parses_csv_and_json(monkeypatch):
     monkeypatch.setenv("CORS_ORIGINS", "*")
     star_cfg = Settings(_env_file=None)
     assert star_cfg.CORS_ORIGINS == ["*"]
+
+    monkeypatch.setenv("API_V1_PREFIX", "api/v1/")
+    prefix_cfg = Settings(_env_file=None)
+    assert prefix_cfg.API_V1_PREFIX == "/api/v1"

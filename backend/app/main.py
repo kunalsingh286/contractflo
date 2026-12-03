@@ -87,9 +87,11 @@ def create_app() -> FastAPI:
 
     application.add_middleware(RequestIDMiddleware)
     
+    use_wildcard_cors = "*" in settings.CORS_ORIGINS
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        allow_origins=[] if use_wildcard_cors else settings.CORS_ORIGINS,
+        allow_origin_regex=r"https?://.*" if use_wildcard_cors else None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

@@ -70,8 +70,17 @@ def test_safe_parse_date():
     assert _safe_parse_date(None) is None
 
 
-def test_cors_origins_parses_csv_and_json():
+def test_cors_origins_parses_csv_and_json(monkeypatch):
     csv_cfg = Settings(CORS_ORIGINS="https://contractflo.vercel.app/, http://localhost:3000")
     assert csv_cfg.CORS_ORIGINS == ["https://contractflo.vercel.app", "http://localhost:3000"]
     json_cfg = Settings(CORS_ORIGINS='["https://example.com/"]')
     assert json_cfg.CORS_ORIGINS == ["https://example.com"]
+
+    # Exercise EnvSettingsSource directly (the exact Render env-var path)
+    monkeypatch.setenv("CORS_ORIGINS", "https://my-app.vercel.app,http://localhost:3000")
+    env_cfg = Settings(_env_file=None)
+    assert env_cfg.CORS_ORIGINS == ["https://my-app.vercel.app", "http://localhost:3000"]
+
+    monkeypatch.setenv("CORS_ORIGINS", "*")
+    star_cfg = Settings(_env_file=None)
+    assert star_cfg.CORS_ORIGINS == ["*"]

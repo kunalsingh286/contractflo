@@ -16,8 +16,6 @@ services:
         value: ContractFlo API
       - key: API_V1_PREFIX
         value: /api/v1
-      - key: AI_PROVIDER
-        value: openai
       - key: OPENAI_MODEL
         value: gpt-4o-mini
       - key: CORS_ORIGINS

@@ -73,3 +73,6 @@ next-env.d.ts
 *.pem
 .turbo
 .cache
+.deepeval/
+supabase/.temp/
+scratch_*.py

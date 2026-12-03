@@ -141,7 +141,7 @@ export default function UploadContractPage() {
             <div className="space-y-1.5">
               <Label className="text-sm font-medium text-neutral-300">Contract Type <span className="text-red-500">*</span></Label>
               <Select name="contract_type" value={contractType} onValueChange={setContractType}>
-                <SelectTrigger className="bg-neutral-900 border-neutral-800 text-neutral-100">
+                <SelectTrigger className="w-full bg-neutral-900 border-neutral-800 text-neutral-100">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -156,17 +156,21 @@ export default function UploadContractPage() {
               <Input id="counterparty" name="counterparty" className="bg-neutral-900 border-neutral-800 text-neutral-100 placeholder:text-neutral-600" placeholder="e.g. Acme Corp" />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-neutral-300">Initial Status</Label>
+              <Label className="text-sm font-medium text-neutral-300">Initial Lifecycle Stage</Label>
               <Select name="status" value={status} onValueChange={setStatus}>
-                <SelectTrigger className="bg-neutral-900 border-neutral-800 text-neutral-100">
+                <SelectTrigger className="w-full bg-neutral-900 border-neutral-800 text-neutral-100">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {['Draft', 'Review', 'Approved', 'Executed'].map(s => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
+                  <SelectItem value="Draft">Draft — Internal working copy</SelectItem>
+                  <SelectItem value="Review">Review — Awaiting legal/finance sign-off</SelectItem>
+                  <SelectItem value="Approved">Approved — Cleared to sign</SelectItem>
+                  <SelectItem value="Executed">Executed — Already signed &amp; live</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-neutral-500">
+                Choose <strong className="text-neutral-400">Executed</strong> for signed agreements to activate renewal &amp; duty tracking, or <strong className="text-neutral-400">Review</strong> for incoming deals.
+              </p>
             </div>
           </div>
 

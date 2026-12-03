@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { fetchAPI } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -10,13 +10,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { format, isBefore, startOfDay } from 'date-fns'
 import {
-  ArrowLeft, Download, Trash2, FileText, Info, History,
+  ArrowLeft, Download, Trash2, FileText, History,
   Brain, Loader2, ShieldAlert, ClipboardList, CheckCircle2,
   CalendarX2, MessageSquare, CheckCircle, Circle, AlertCircle,
-  Clock, RefreshCw
+  Clock, RefreshCw, Upload
 } from 'lucide-react'
 import Link from 'next/link'
 import { ChatInterface } from '@/components/copilot/chat-interface'
+import { RiskRedlineBox } from '@/components/contracts/risk-redline-box'
+import { useToast } from '@/components/ui/toast'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -132,12 +134,16 @@ function PipelineStepper({ pipeline, onRerun }: { pipeline: PipelineState, onRer
 export default function ContractDetailsPage() {
   const params = useParams()
   const router = useRouter()
+  const { toast } = useToast()
   const contractId = params.id as string
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [contract, setContract] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [statusUpdating, setStatusUpdating] = useState(false)
+  const [uploadingVersion, setUploadingVersion] = useState(false)
+  const [markExecutedOnUpload, setMarkExecutedOnUpload] = useState(false)
+  const versionInputRef = useRef<HTMLInputElement>(null)
 
   const [pipeline, setPipeline] = useState<PipelineState>({
     extraction: 'none',
@@ -153,6 +159,14 @@ export default function ContractDetailsPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [obligations, setObligations] = useState<any[]>([])
   const [extractedText, setExtractedText] = useState<string | null>(null)
+  const [pollRunKey, setPollRunKey] = useState(0)
+
+  const loadedRef = useRef({
+    intelligence: false,
+    risk: false,
+    obligations: false,
+    text: false,
+  })
 
   const isAnalysisComplete = pipeline.extraction === 'completed' &&
     pipeline.risk === 'completed' &&
@@ -175,18 +189,20 @@ export default function ContractDetailsPage() {
       if (extractionStatus === 'completed') {
         newPipeline.intelligence = 'done'
 
-        // Fetch intelligence data if not loaded
-        if (!intelligence) {
+        // Fetch intelligence data once
+        if (!loadedRef.current.intelligence) {
           try {
             const intel = await fetchAPI(`/contracts/${contractId}/intelligence`)
+            loadedRef.current.intelligence = true
             setIntelligence(intel)
           } catch { /* not yet available */ }
         }
 
-        // Fetch extracted text if not loaded
-        if (!extractedText) {
+        // Fetch extracted text once
+        if (!loadedRef.current.text) {
           try {
             const doc = await fetchAPI(`/contracts/${contractId}/document-text`)
+            loadedRef.current.text = true
             setExtractedText(doc?.extracted_text || null)
           } catch { /* not available */ }
         }
@@ -196,9 +212,10 @@ export default function ContractDetailsPage() {
         const riskStat: PipelineStatus = riskStatus?.status || 'none'
         newPipeline.risk = riskStat
 
-        if (riskStat === 'completed' && !riskData) {
+        if (riskStat === 'completed' && !loadedRef.current.risk) {
           try {
             const rd = await fetchAPI(`/contracts/${contractId}/risks`)
+            loadedRef.current.risk = true
             setRiskData(rd)
           } catch { /* not yet available */ }
         }
@@ -209,9 +226,10 @@ export default function ContractDetailsPage() {
         newPipeline.obligation = obStat
         newPipeline.obligationError = obStatus?.error
 
-        if (obStat === 'completed' && obligations.length === 0) {
+        if (obStat === 'completed' && !loadedRef.current.obligations) {
           try {
             const obs = await fetchAPI(`/contracts/${contractId}/obligations`)
+            loadedRef.current.obligations = true
             setObligations(obs)
           } catch { /* not yet available */ }
         }
@@ -220,12 +238,12 @@ export default function ContractDetailsPage() {
       setPipeline(newPipeline)
       return newPipeline
     } catch (err) {
-      console.error('Poll error:', err)
+      console.warn('Pipeline poll skipped due to transient network error:', err)
       return null
     }
-  }, [contractId, intelligence, riskData, obligations, extractedText])
+  }, [contractId])
 
-  // Polling loop — every 3s until complete
+  // Polling loop — every 3s until complete (or terminal failure)
   useEffect(() => {
     let timeout: NodeJS.Timeout
     let active = true
@@ -234,9 +252,13 @@ export default function ContractDetailsPage() {
       const state = await pollPipeline()
       if (!active) return
 
-      const done = state?.extraction === 'completed' &&
-        (state?.risk === 'completed' || state?.risk === 'failed') &&
-        (state?.obligation === 'completed' || state?.obligation === 'failed')
+      const terminalExtraction =
+        state?.extraction === 'failed' || state?.extraction === 'requires_ocr'
+      const done =
+        terminalExtraction ||
+        (state?.extraction === 'completed' &&
+          (state?.risk === 'completed' || state?.risk === 'failed') &&
+          (state?.obligation === 'completed' || state?.obligation === 'failed'))
 
       if (!done) {
         timeout = setTimeout(poll, 3000)
@@ -248,7 +270,7 @@ export default function ContractDetailsPage() {
       active = false
       clearTimeout(timeout)
     }
-  }, [pollPipeline])
+  }, [pollPipeline, pollRunKey])
 
   // Load contract metadata once
   useEffect(() => {
@@ -268,11 +290,13 @@ export default function ContractDetailsPage() {
   async function handleRerun() {
     try {
       await fetchAPI(`/contracts/${contractId}/analyze`, { method: 'POST' })
+      loadedRef.current = { intelligence: false, risk: false, obligations: false, text: false }
       setIntelligence(null)
       setRiskData(null)
       setObligations([])
       setExtractedText(null)
       setPipeline({ extraction: 'pending', intelligence: 'none', risk: 'none', obligation: 'none' })
+      setPollRunKey(k => k + 1)
     } catch {
       alert('Failed to restart analysis')
     }
@@ -304,10 +328,38 @@ export default function ContractDetailsPage() {
       formData.append('status', newStatus)
       const updated = await fetchAPI(`/contracts/${contractId}`, { method: 'PATCH', body: formData })
       setContract({ ...contract, status: updated.status })
+      toast('success', 'Lifecycle stage updated', `Moved contract to ${updated.status}.`)
     } catch {
-      alert('Failed to update status')
+      toast('error', 'Failed to update lifecycle stage')
     } finally {
       setStatusUpdating(false)
+    }
+  }
+
+  async function handleVersionUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setUploadingVersion(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('mark_executed', String(markExecutedOnUpload))
+      const res = await fetchAPI(`/contracts/${contractId}/versions`, {
+        method: 'POST',
+        body: formData,
+      })
+      const refreshed = await fetchAPI(`/contracts/${contractId}`)
+      setContract(refreshed)
+      toast(
+        'success',
+        `Version ${res.version?.version_number || 'updated'} uploaded`,
+        markExecutedOnUpload ? 'Stored and marked Executed.' : 'Added to contract version history.'
+      )
+    } catch (err) {
+      toast('error', 'Version upload failed', (err as Error).message)
+    } finally {
+      setUploadingVersion(false)
+      if (versionInputRef.current) versionInputRef.current.value = ''
     }
   }
 
@@ -364,12 +416,12 @@ export default function ContractDetailsPage() {
           {/* Pipeline Stepper */}
           <PipelineStepper pipeline={pipeline} onRerun={handleRerun} />
 
-          {/* Lifecycle Status */}
+          {/* Lifecycle Status & Stage Sign-Off */}
           <Card className="bg-neutral-900 border-neutral-800 rounded-xl shadow-sm">
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-neutral-200">Lifecycle Status</CardTitle>
+              <CardTitle className="text-sm font-medium text-neutral-200">Lifecycle Governance</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               <Select value={contract.status} onValueChange={handleStatusChange} disabled={statusUpdating}>
                 <SelectTrigger className="bg-neutral-950 border-neutral-800 text-neutral-200">
                   <SelectValue />
@@ -382,6 +434,54 @@ export default function ContractDetailsPage() {
                   <SelectItem value="Expired">Expired</SelectItem>
                 </SelectContent>
               </Select>
+
+              {/* Contextual One-Click Stage Transition */}
+              <div className="flex flex-wrap gap-2">
+                {contract.status === 'Draft' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={statusUpdating}
+                    onClick={() => handleStatusChange('Review')}
+                    className="w-full h-8 text-xs bg-blue-600/20 border border-blue-500/30 text-blue-300 hover:bg-blue-600/30"
+                  >
+                    Submit for Review
+                  </Button>
+                )}
+                {contract.status === 'Review' && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={statusUpdating}
+                      onClick={() => handleStatusChange('Approved')}
+                      className="flex-1 h-8 text-xs bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-600/30"
+                    >
+                      Approve Deal
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={statusUpdating}
+                      onClick={() => handleStatusChange('Executed')}
+                      className="flex-1 h-8 text-xs bg-violet-600/20 border border-violet-500/30 text-violet-300 hover:bg-violet-600/30"
+                    >
+                      Mark Executed
+                    </Button>
+                  </>
+                )}
+                {contract.status === 'Approved' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={statusUpdating}
+                    onClick={() => handleStatusChange('Executed')}
+                    className="w-full h-8 text-xs bg-violet-600/20 border border-violet-500/30 text-violet-300 hover:bg-violet-600/30"
+                  >
+                    Mark Executed
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -410,7 +510,7 @@ export default function ContractDetailsPage() {
           <Card className="bg-neutral-900 border-neutral-800 rounded-xl shadow-sm h-full">
             <CardContent className="p-0">
               <Tabs defaultValue="intelligence" className="w-full">
-                <TabsList className="w-full justify-start rounded-none border-b border-neutral-800 bg-transparent p-0 overflow-x-auto">
+                <TabsList className="w-full justify-start rounded-none border-b border-neutral-800 bg-transparent p-0 overflow-x-auto h-auto">
                   {[
                     { value: 'intelligence', icon: Brain, label: 'Intelligence' },
                     { value: 'risk', icon: ShieldAlert, label: 'Risk Analysis' },
@@ -422,7 +522,7 @@ export default function ContractDetailsPage() {
                     <TabsTrigger
                       key={value}
                       value={value}
-                      className="rounded-none border-b-2 border-transparent data-[state=active]:border-blue-500 data-[state=active]:bg-transparent text-neutral-500 data-[state=active]:text-white hover:text-neutral-300 px-5 py-3 text-sm flex items-center gap-1.5 shrink-0"
+                      className="rounded-none border-b-2 border-transparent data-[state=active]:border-blue-500 data-[state=active]:bg-transparent text-neutral-400 data-[state=active]:text-white hover:text-neutral-200 px-3.5 py-3 text-xs sm:text-sm flex items-center gap-1.5 shrink-0"
                     >
                       <Icon className="w-3.5 h-3.5" />
                       {label}
@@ -553,6 +653,15 @@ export default function ContractDetailsPage() {
                                   <p className="text-xs text-neutral-500 font-medium">Recommendation</p>
                                   <p className="text-sm text-blue-400">{f.recommendation}</p>
                                 </div>
+                                <RiskRedlineBox
+                                  contractId={contractId}
+                                  category={f.category || 'General'}
+                                  severity={severity}
+                                  title={f.title || 'Risk Finding'}
+                                  explanation={f.explanation || ''}
+                                  evidence={f.evidence || ''}
+                                  recommendation={f.recommendation || ''}
+                                />
                               </div>
                             ))}
                           </div>
@@ -648,7 +757,7 @@ export default function ContractDetailsPage() {
                                 <div className="flex justify-end">
                                   <Button variant="ghost" size="sm" className="text-xs text-neutral-400 hover:text-emerald-400 h-7" onClick={async () => {
                                     try {
-                                      await fetchAPI(`/obligations/${ob.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'completed' }) })
+                                      await fetchAPI(`/contracts/obligations/${ob.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'completed' }) })
                                       setObligations(prev => prev.map(o => o.id === ob.id ? { ...o, status: 'completed' } : o))
                                     } catch { alert('Failed to update') }
                                   }}>
@@ -697,19 +806,70 @@ export default function ContractDetailsPage() {
                 </TabsContent>
 
                 {/* ── History Tab ── */}
-                <TabsContent value="history" className="p-6">
+                <TabsContent value="history" className="p-6 space-y-6">
+                  <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-medium text-white">Upload Revised or Executed Version</p>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        Keep negotiated drafts and the final signed PDF linked under one agreement record.
+                      </p>
+                      <label className="inline-flex items-center gap-2 text-xs text-neutral-300 mt-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={markExecutedOnUpload}
+                          onChange={(e) => setMarkExecutedOnUpload(e.target.checked)}
+                          className="rounded border-neutral-700 bg-neutral-900"
+                        />
+                        Automatically move lifecycle stage to Executed
+                      </label>
+                    </div>
+                    <div className="shrink-0">
+                      <input
+                        ref={versionInputRef}
+                        type="file"
+                        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        className="hidden"
+                        onChange={handleVersionUpload}
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={uploadingVersion}
+                        onClick={() => versionInputRef.current?.click()}
+                        className="bg-blue-600 hover:bg-blue-500 text-white h-9"
+                      >
+                        {uploadingVersion ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Uploading...
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3.5 h-3.5 mr-1.5" /> Upload New Version
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+
                   <div className="space-y-4">
                     {contract.contract_versions?.length > 0 ? (
                       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                      contract.contract_versions.map((v: any) => (
-                        <div key={v.id} className="flex items-start gap-3">
-                          <div className="mt-0.5 p-1.5 bg-neutral-800 rounded-full">
-                            <History className="w-3 h-3 text-neutral-400" />
+                      [...contract.contract_versions].sort((a: any, b: any) => b.version_number - a.version_number).map((v: any) => (
+                        <div key={v.id} className="flex items-start justify-between gap-3 p-3 rounded-lg bg-neutral-950/60 border border-neutral-800/80">
+                          <div className="flex items-start gap-3">
+                            <div className="mt-0.5 p-1.5 bg-neutral-800 rounded-full">
+                              <History className="w-3 h-3 text-neutral-300" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-medium text-neutral-200">Version {v.version_number}</p>
+                              <p className="text-xs text-neutral-500">{format(new Date(v.created_at), 'MMM d, yyyy h:mm a')}</p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-sm font-medium text-neutral-200">Version {v.version_number}</p>
-                            <p className="text-xs text-neutral-500">{format(new Date(v.created_at), 'MMM d, yyyy h:mm a')}</p>
-                          </div>
+                          {v.version_number === contract.contract_versions.length && (
+                            <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-400 bg-emerald-500/10">
+                              Current
+                            </Badge>
+                          )}
                         </div>
                       ))
                     ) : (
@@ -719,7 +879,7 @@ export default function ContractDetailsPage() {
                 </TabsContent>
 
                 {/* ── Copilot Tab ── */}
-                <TabsContent value="copilot" className="p-0 border-t border-neutral-800">
+                <TabsContent value="copilot" className="p-0 mt-0">
                   {!isAnalysisComplete ? (
                     <div className="p-6">
                       <EmptyState icon={MessageSquare} message="Copilot will be available once analysis is complete." />

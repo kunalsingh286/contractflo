@@ -35,11 +35,24 @@ export async function updateSession(request: NextRequest) {
   const url = request.nextUrl.clone()
   const path = url.pathname
 
-  const isProtectedRoute = path.startsWith('/dashboard') || path.startsWith('/organization')
-  const isAuthRoute = path.startsWith('/login') || path.startsWith('/signup')
+  const protectedPrefixes = [
+    '/dashboard',
+    '/organization',
+    '/contracts',
+    '/compare',
+    '/risks',
+    '/obligations',
+    '/search',
+  ]
+  const isProtectedRoute = protectedPrefixes.some(prefix => path.startsWith(prefix))
+  const isAuthRoute =
+    path.startsWith('/login') ||
+    path.startsWith('/signup') ||
+    path.startsWith('/forgot-password')
 
   if (!user && isProtectedRoute) {
     url.pathname = '/login'
+    url.searchParams.set('next', path)
     return NextResponse.redirect(url)
   }
 

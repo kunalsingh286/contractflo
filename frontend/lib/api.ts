@@ -23,6 +23,9 @@ export async function fetchAPI(endpoint: string, options: RequestInit = {}) {
   if (session?.access_token) {
     headers.set('Authorization', `Bearer ${session.access_token}`)
   }
+  if (typeof options.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
 
   const basePath = endpoint.startsWith('/api/v1') ? '' : '/api/v1'
   const response = await fetch(`${API_BASE_URL}${basePath}${endpoint}`, {

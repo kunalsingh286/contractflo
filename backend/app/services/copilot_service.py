@@ -4,6 +4,8 @@ from typing import Any
 
 import google.generativeai as genai
 from pydantic import BaseModel, Field
+
+
 # Schema for the final Copilot response
 class CitationSchema(BaseModel):
     chunk_id: str | None = Field(None, description="The UUID of the Qdrant chunk.")
@@ -126,7 +128,21 @@ def generate_copilot_response(
     # 1. Retrieve hybrid context
     context = get_hybrid_context(supabase, organization_id, contract_id, query)
     
-    # 2. Construct Prompt
+    # 2. Try OpenAI gpt-4o-mini if configured
+    if os.getenv("OPENAI_API_KEY"):
+        try:
+            from app.services.openai_service import openai_generate_copilot
+            copilot_raw = openai_generate_copilot(
+                structured_data=context["structured_data"],
+                chunks=context["chunks"],
+                query=query,
+                history=history
+            )
+            return CopilotResponseSchema.model_validate(copilot_raw)
+        except Exception as e:
+            print(f"OpenAI copilot response failed, falling back to Gemini: {e}")
+
+    # 3. Fallback to Gemini
     prompt_parts = [COPILOT_SYSTEM_PROMPT]
     
     prompt_parts.append("\n--- STRUCTURED DATA ---")
@@ -151,7 +167,6 @@ def generate_copilot_response(
     
     full_prompt = "\n".join(prompt_parts)
     
-    # 3. Call Gemini
     model_name = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
     model = genai.GenerativeModel(model_name)
     

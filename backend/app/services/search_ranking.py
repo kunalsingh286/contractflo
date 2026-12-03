@@ -60,7 +60,7 @@ def perform_hybrid_search(
     # --- 2. Risk Data ---
     risk_query = supabase.table("contract_risks").select("contract_id, risk_level, risk_score").in_("contract_id", list(valid_contract_ids))
     if filters.get("risk_level"):
-        risk_query = risk_query.eq("risk_level", filters["risk_level"])
+        risk_query = risk_query.ilike("risk_level", filters["risk_level"])
     
     risk_res = risk_query.execute()
     for r in (risk_res.data or []):

@@ -2,7 +2,7 @@ import json
 import os
 
 import google.generativeai as genai
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class RiskFindingSchema(BaseModel):
@@ -48,13 +48,29 @@ Return a JSON object with EXACTLY these four keys:
 8. 'confidence' MUST be a float between 0.0 and 1.0, not a string.
 """
 
-def extract_contract_risks(text: str, contract_type: str, intelligence: dict) -> RiskAnalysisSchema:
-    model_name = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+def extract_contract_risks(
+    text: str,
+    contract_type: str,
+    intelligence: dict,
+    playbook_rules: str | None = None,
+) -> RiskAnalysisSchema:
+    # Try OpenAI gpt-4o-mini if configured
+    if os.getenv("OPENAI_API_KEY"):
+        try:
+            from app.services.openai_service import openai_extract_risks
+            raw_data = openai_extract_risks(text, contract_type, intelligence, playbook_rules=playbook_rules)
+            return RiskAnalysisSchema.model_validate(raw_data)
+        except Exception as e:
+            print(f"OpenAI risk extraction failed, falling back to Gemini: {e}")
+
+    model_name = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
     model = genai.GenerativeModel(model_name)
     
     context = f"Contract Type: {contract_type}\n"
     if intelligence and "parties" in intelligence:
         context += f"Parties: {json.dumps(intelligence['parties'])}\n"
+    if playbook_rules and playbook_rules.strip():
+        context += f"\nWORKSPACE CUSTOM PLAYBOOK RULES:\n{playbook_rules.strip()}\n"
         
     full_prompt = f"{RISK_EXTRACTION_PROMPT}\n\nCONTEXT:\n{context}\n\nCONTRACT TEXT:\n{text}"
     

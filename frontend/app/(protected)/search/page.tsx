@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { Suspense, useCallback, useEffect, useState, useRef } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { fetchAPI } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,15 +32,19 @@ const EXAMPLE_QUERIES = [
   'high-risk contracts missing indemnification',
 ]
 
-export default function SearchPage() {
-  const [query, setQuery] = useState('')
+function SearchPageContent() {
+  const searchParams = useSearchParams()
+  const initialQ = searchParams.get('q') || ''
+
+  const [query, setQuery] = useState(initialQ)
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<SearchResult[]>([])
   const [totalCount, setTotalCount] = useState(0)
   const [searched, setSearched] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const autoRanRef = useRef<string | null>(null)
 
-  const handleSearch = async (q?: string) => {
+  const handleSearch = useCallback(async (q?: string) => {
     const searchQ = q ?? query
     if (!searchQ.trim()) return
     if (q) setQuery(q)
@@ -55,7 +60,14 @@ export default function SearchPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [query])
+
+  useEffect(() => {
+    if (initialQ && autoRanRef.current !== initialQ) {
+      autoRanRef.current = initialQ
+      handleSearch(initialQ)
+    }
+  }, [initialQ, handleSearch])
 
   const riskColor = (level: string | null) => {
     if (level === 'Critical' || level === 'High') return 'text-red-400'
@@ -196,5 +208,13 @@ export default function SearchPage() {
         )}
       </div>
     </div>
+  )
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-neutral-950 flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-neutral-500" /></div>}>
+      <SearchPageContent />
+    </Suspense>
   )
 }

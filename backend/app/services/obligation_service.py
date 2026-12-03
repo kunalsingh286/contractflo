@@ -3,7 +3,7 @@ import os
 from typing import Literal
 
 import google.generativeai as genai
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 # Configure Gemini
 genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
@@ -65,9 +65,17 @@ Contract Type: {contract_type}
 
 def extract_contract_obligations(contract_text: str, contract_type: str = "Unknown") -> ObligationAnalysisSchema:
     """
-    Extracts structured obligations from raw contract text using Gemini 3.6 Flash.
+    Extracts structured obligations from raw contract text using OpenAI gpt-4o-mini with Gemini fallback.
     """
-    model_name = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+    if os.getenv("OPENAI_API_KEY"):
+        try:
+            from app.services.openai_service import openai_extract_obligations
+            raw_data = openai_extract_obligations(contract_text, contract_type)
+            return ObligationAnalysisSchema(**raw_data)
+        except Exception as e:
+            print(f"OpenAI obligation extraction failed, falling back to Gemini: {e}")
+
+    model_name = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
     model = genai.GenerativeModel(model_name)
     
     prompt = OBLIGATION_EXTRACTION_PROMPT.format(
@@ -79,10 +87,9 @@ def extract_contract_obligations(contract_text: str, contract_type: str = "Unkno
         prompt,
         generation_config=genai.GenerationConfig(
             response_mime_type="application/json",
-            temperature=0.1,  # Low temperature for precise, non-creative extraction
+            temperature=0.1,
         )
     )
     
-    # Parse the response text into our Pydantic model
     result_dict = json.loads(response.text)
     return ObligationAnalysisSchema(**result_dict)

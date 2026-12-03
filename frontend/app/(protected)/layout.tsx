@@ -4,18 +4,23 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
-  LayoutDashboard, FileText, AlertTriangle, ListTodo,
+  LayoutDashboard, FileText, ListTodo,
   Search, Settings, ShieldAlert, LogOut, Menu, X, Plus,
-  ChevronRight
+  ChevronRight, GitCompare
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
+import { fetchAPI } from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
 
-const NAV_LINKS = [
-  { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { name: 'Repository', href: '/contracts', icon: FileText },
-  { name: 'Global Search', href: '/search', icon: Search },
+const CONTROL_TOWER_LINKS = [
+  { name: 'Control Tower', href: '/dashboard', icon: LayoutDashboard },
+  { name: 'Contract Vault', href: '/contracts', icon: FileText },
+  { name: 'Compare Deals', href: '/compare', icon: GitCompare },
+  { name: 'Ask Portfolio AI', href: '/search', icon: Search },
+]
+
+const MONITORING_LINKS = [
   { name: 'Risk Radar', href: '/risks', icon: ShieldAlert },
   { name: 'Obligations', href: '/obligations', icon: ListTodo },
 ]
@@ -43,7 +48,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   const router = useRouter()
   const { toast } = useToast()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [user, setUser] = useState<{ name?: string; email?: string } | null>(null)
+  const [user, setUser] = useState<{ name?: string; email?: string; orgName?: string } | null>(null)
 
   useEffect(() => {
     const supabase = createClient()
@@ -53,6 +58,13 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
           name: data.user.user_metadata?.full_name || data.user.user_metadata?.name,
           email: data.user.email,
         })
+        fetchAPI('/auth/me')
+          .then((me) => {
+            if (me?.organization?.name) {
+              setUser((prev) => ({ ...prev, orgName: me.organization.name }))
+            }
+          })
+          .catch(() => { /* ignore if backend starting */ })
       }
     })
   }, [])
@@ -62,13 +74,11 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
     await supabase.auth.signOut()
     toast('info', 'Signed out successfully')
     router.push('/login')
+    router.refresh()
   }
 
   const displayName = user?.name || user?.email?.split('@')[0] || 'User'
-  const orgName = user?.email?.split('@')[1]?.split('.')[0]
-    ? user.email.split('@')[1].split('.')[0].charAt(0).toUpperCase() +
-      user.email.split('@')[1].split('.')[0].slice(1) + "'s Workspace"
-    : 'My Workspace'
+  const orgName = user?.orgName || 'My Workspace'
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
@@ -97,29 +107,56 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto">
-        <p className="text-[10px] font-semibold text-neutral-600 uppercase tracking-widest px-3 py-2">
-          Platform
-        </p>
-        {NAV_LINKS.map((link) => {
-          const isActive = pathname === link.href || (link.href !== '/dashboard' && pathname.startsWith(link.href))
-          return (
-            <Link
-              key={link.name}
-              href={link.href}
-              onClick={() => setMobileMenuOpen(false)}
-              className={`flex items-center px-3 py-2 rounded-lg text-sm transition-colors group ${
-                isActive
-                  ? 'bg-blue-600/15 text-blue-400 font-medium'
-                  : 'text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200'
-              }`}
-            >
-              <link.icon className={`w-4 h-4 mr-3 shrink-0 ${isActive ? 'text-blue-400' : 'text-neutral-500 group-hover:text-neutral-300'}`} />
-              {link.name}
-              {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto text-blue-500/60" />}
-            </Link>
-          )
-        })}
+      <nav className="flex-1 px-3 py-2 space-y-4 overflow-y-auto">
+        <div className="space-y-0.5">
+          <p className="text-[10px] font-semibold text-neutral-600 uppercase tracking-widest px-3 py-2">
+            Control Tower
+          </p>
+          {CONTROL_TOWER_LINKS.map((link) => {
+            const isActive = pathname === link.href || (link.href !== '/dashboard' && pathname.startsWith(link.href))
+            return (
+              <Link
+                key={link.name}
+                href={link.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center px-3 py-2 rounded-lg text-sm transition-colors group ${
+                  isActive
+                    ? 'bg-blue-600/15 text-blue-400 font-medium'
+                    : 'text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200'
+                }`}
+              >
+                <link.icon className={`w-4 h-4 mr-3 shrink-0 ${isActive ? 'text-blue-400' : 'text-neutral-500 group-hover:text-neutral-300'}`} />
+                {link.name}
+                {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto text-blue-500/60" />}
+              </Link>
+            )
+          })}
+        </div>
+
+        <div className="space-y-0.5">
+          <p className="text-[10px] font-semibold text-neutral-600 uppercase tracking-widest px-3 py-2">
+            Monitoring
+          </p>
+          {MONITORING_LINKS.map((link) => {
+            const isActive = pathname === link.href || pathname.startsWith(link.href)
+            return (
+              <Link
+                key={link.name}
+                href={link.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center px-3 py-2 rounded-lg text-sm transition-colors group ${
+                  isActive
+                    ? 'bg-blue-600/15 text-blue-400 font-medium'
+                    : 'text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200'
+                }`}
+              >
+                <link.icon className={`w-4 h-4 mr-3 shrink-0 ${isActive ? 'text-blue-400' : 'text-neutral-500 group-hover:text-neutral-300'}`} />
+                {link.name}
+                {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto text-blue-500/60" />}
+              </Link>
+            )
+          })}
+        </div>
       </nav>
 
       {/* Bottom: Settings + User */}

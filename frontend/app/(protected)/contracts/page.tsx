@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { fetchAPI } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,8 +17,13 @@ type Contract = {
   contract_type: string
   status: string
   counterparty: string | null
+  contract_value?: number | null
+  currency?: string | null
+  auto_renew?: boolean | null
   created_at: string
 }
+
+const VALID_STATUSES = ['All', 'Draft', 'Review', 'Approved', 'Executed', 'Expired']
 
 const statusColors: Record<string, string> = {
   Draft: 'bg-neutral-800 text-neutral-400 border-neutral-700',
@@ -27,11 +33,35 @@ const statusColors: Record<string, string> = {
   Expired: 'bg-red-500/10 text-red-400 border-red-500/20',
 }
 
-export default function ContractsPage() {
+function formatContractValue(value?: number | null, currency?: string | null) {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currency || 'USD',
+      maximumFractionDigits: 0,
+    }).format(value)
+  } catch {
+    return `${currency || 'USD'} ${Math.round(value).toLocaleString()}`
+  }
+}
+
+function ContractsVaultContent() {
+  const searchParams = useSearchParams()
+  const initialStatusParam = searchParams.get('status') || 'All'
+  const initialStatus = VALID_STATUSES.includes(initialStatusParam) ? initialStatusParam : 'All'
+
   const [contracts, setContracts] = useState<Contract[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('All')
+  const [statusFilter, setStatusFilter] = useState(initialStatus)
+
+  useEffect(() => {
+    const param = searchParams.get('status')
+    if (param && VALID_STATUSES.includes(param)) {
+      setStatusFilter(param)
+    }
+  }, [searchParams])
 
   useEffect(() => {
     fetchAPI('/contracts').then(setContracts).catch(console.error).finally(() => setLoading(false))
@@ -49,9 +79,10 @@ export default function ContractsPage() {
       {/* Header */}
       <div className="flex items-center justify-between border-b border-neutral-800 pb-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Repository</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Contract Vault</h1>
           <p className="text-sm text-neutral-500 mt-1">
             {loading ? 'Loading...' : `${contracts.length} contract${contracts.length !== 1 ? 's' : ''} in your organization`}
+            {statusFilter !== 'All' ? ` · Filtering stage: ${statusFilter}` : ''}
           </p>
         </div>
         <Button asChild className="bg-white text-black hover:bg-neutral-200 font-medium h-9">
@@ -73,12 +104,12 @@ export default function ContractsPage() {
           />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[160px] bg-neutral-900 border-neutral-800 text-neutral-300 h-9">
+          <SelectTrigger className="w-[170px] bg-neutral-900 border-neutral-800 text-neutral-300 h-9">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {['All', 'Draft', 'Review', 'Approved', 'Executed', 'Expired'].map(s => (
-              <SelectItem key={s} value={s}>{s === 'All' ? 'All Statuses' : s}</SelectItem>
+            {VALID_STATUSES.map(s => (
+              <SelectItem key={s} value={s}>{s === 'All' ? 'All Stages' : s}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -104,18 +135,17 @@ export default function ContractsPage() {
             ) : (
               <>
                 <p className="text-sm text-neutral-500">No contracts match your filters</p>
-                <p className="text-xs text-neutral-600 mt-1">Try adjusting your search or status filter</p>
+                <p className="text-xs text-neutral-600 mt-1">Try adjusting your search or stage filter</p>
               </>
             )}
           </div>
         ) : (
           <div className="divide-y divide-neutral-800">
-            {/* Table Header */}
             <div className="grid grid-cols-12 gap-4 px-5 py-3">
               <p className="col-span-4 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Title</p>
-              <p className="col-span-2 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Type</p>
               <p className="col-span-2 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Counterparty</p>
-              <p className="col-span-2 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Status</p>
+              <p className="col-span-2 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Value</p>
+              <p className="col-span-2 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Stage</p>
               <p className="col-span-2 text-xs font-semibold text-neutral-500 uppercase tracking-wider">Uploaded</p>
             </div>
             {filtered.map(contract => (
@@ -128,13 +158,18 @@ export default function ContractsPage() {
                   <div className="w-7 h-7 bg-neutral-800 rounded-lg flex items-center justify-center shrink-0">
                     <FileText className="w-3.5 h-3.5 text-neutral-400" />
                   </div>
-                  <p className="text-sm font-medium text-neutral-200 group-hover:text-white truncate">
-                    {contract.title}
-                  </p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-neutral-200 group-hover:text-white truncate">
+                      {contract.title}
+                    </p>
+                    <p className="text-[11px] text-neutral-500 truncate">{contract.contract_type}</p>
+                  </div>
                 </div>
-                <p className="col-span-2 text-sm text-neutral-400 truncate">{contract.contract_type}</p>
                 <p className="col-span-2 text-sm text-neutral-400 truncate">{contract.counterparty || '—'}</p>
-                <div className="col-span-2">
+                <div className="col-span-2 text-sm text-neutral-300 truncate">
+                  {formatContractValue(contract.contract_value, contract.currency)}
+                </div>
+                <div className="col-span-2 flex items-center gap-1.5">
                   <Badge variant="outline" className={`text-xs ${statusColors[contract.status] || 'bg-neutral-800 text-neutral-400 border-neutral-700'}`}>
                     {contract.status}
                   </Badge>
@@ -149,5 +184,19 @@ export default function ContractsPage() {
         )}
       </div>
     </div>
+  )
+}
+
+export default function ContractsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <Loader2 className="w-6 h-6 animate-spin text-neutral-500" />
+        </div>
+      }
+    >
+      <ContractsVaultContent />
+    </Suspense>
   )
 }

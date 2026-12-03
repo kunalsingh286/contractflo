@@ -4,7 +4,12 @@ from supabase import Client
 
 from app.services.copilot_service import generate_copilot_response
 
-from .deps import get_current_user, get_supabase_client
+from .deps import (
+    get_current_user,
+    get_supabase_client,
+    get_user_organization_id,
+    verify_contract_access,
+)
 
 router = APIRouter(tags=["Copilot"])
 
@@ -22,11 +27,8 @@ def create_chat_session(
     supabase: Client = Depends(get_supabase_client)
 ):
     # Verify contract and get org
-    contract_res = supabase.table("contracts").select("organization_id").eq("id", contract_id).execute()
-    if not contract_res.data:
-        raise HTTPException(status_code=404, detail="Contract not found or access denied")
-        
-    org_id = contract_res.data[0]["organization_id"]
+    org_id = get_user_organization_id(supabase, user)
+    verify_contract_access(supabase, contract_id, org_id)
     
     # Create session
     session_data = {
@@ -45,7 +47,9 @@ def list_chat_sessions(
     user = Depends(get_current_user),
     supabase: Client = Depends(get_supabase_client)
 ):
-    res = supabase.table("contract_chat_sessions").select("*").eq("contract_id", contract_id).order("updated_at", desc=True).execute()
+    org_id = get_user_organization_id(supabase, user)
+    verify_contract_access(supabase, contract_id, org_id)
+    res = supabase.table("contract_chat_sessions").select("*").eq("contract_id", contract_id).eq("organization_id", org_id).order("updated_at", desc=True).execute()
     return res.data
 
 @router.get("/chat/sessions/{session_id}/messages")
@@ -54,7 +58,10 @@ def get_session_messages(
     user = Depends(get_current_user),
     supabase: Client = Depends(get_supabase_client)
 ):
-    # RLS ensures user can only see messages in their org's sessions
+    org_id = get_user_organization_id(supabase, user)
+    session_res = supabase.table("contract_chat_sessions").select("id").eq("id", session_id).eq("organization_id", org_id).execute()
+    if not session_res.data:
+        raise HTTPException(status_code=404, detail="Session not found or access denied")
     res = supabase.table("contract_chat_messages").select("*").eq("session_id", session_id).order("created_at").execute()
     return res.data
 
@@ -64,7 +71,8 @@ def delete_chat_session(
     user = Depends(get_current_user),
     supabase: Client = Depends(get_supabase_client)
 ):
-    res = supabase.table("contract_chat_sessions").delete().eq("id", session_id).execute()
+    org_id = get_user_organization_id(supabase, user)
+    res = supabase.table("contract_chat_sessions").delete().eq("id", session_id).eq("organization_id", org_id).execute()
     if not res.data:
         raise HTTPException(status_code=404, detail="Session not found or access denied")
     return {"message": "Session deleted"}
@@ -83,7 +91,8 @@ def send_chat_message(
         raise HTTPException(status_code=400, detail="Message exceeds maximum length of 2000 characters")
 
     # 1. Get Session details
-    session_res = supabase.table("contract_chat_sessions").select("organization_id, contract_id").eq("id", session_id).execute()
+    org_id = get_user_organization_id(supabase, user)
+    session_res = supabase.table("contract_chat_sessions").select("organization_id, contract_id").eq("id", session_id).eq("organization_id", org_id).execute()
     if not session_res.data:
         raise HTTPException(status_code=404, detail="Session not found or access denied")
         

@@ -7,7 +7,12 @@ from supabase import Client
 from app.services.document_service import get_service_role_client
 from app.services.obligation_service import extract_contract_obligations
 
-from .deps import get_current_user, get_supabase_client
+from .deps import (
+    get_current_user,
+    get_supabase_client,
+    get_user_organization_id,
+    verify_contract_access,
+)
 
 router = APIRouter(prefix="/contracts", tags=["Obligations"])
 
@@ -92,11 +97,8 @@ def analyze_contract_obligations(
     supabase: Client = Depends(get_supabase_client)
 ):
     # 1. Verify contract exists and user has access
-    contract_res = supabase.table("contracts").select("id, organization_id").eq("id", contract_id).execute()
-    if not contract_res.data:
-        raise HTTPException(status_code=404, detail="Contract not found or access denied")
-        
-    org_id = contract_res.data[0]["organization_id"]
+    org_id = get_user_organization_id(supabase, user)
+    verify_contract_access(supabase, contract_id, org_id)
         
     # 2. Check if Phase 3 is done
     doc_res = supabase.table("contract_documents").select("id, extraction_status").eq("contract_id", contract_id).execute()
@@ -122,8 +124,8 @@ def get_all_obligations(
     supabase: Client = Depends(get_supabase_client)
 ):
     """Get all obligations for the organization's contracts for the Obligation Center dashboard"""
-    # RLS limits to the user's org
-    obs_res = supabase.table("obligations").select("*, contracts(title)").order("due_date", nulls_last=True).execute()
+    org_id = get_user_organization_id(supabase, user)
+    obs_res = supabase.table("obligations").select("*, contracts(title)").eq("organization_id", org_id).order("due_date", desc=False, nullsfirst=False).execute()
     return obs_res.data
 
 @router.get("/{contract_id}/obligations/status")
@@ -132,6 +134,8 @@ def get_obligation_status(
     user = Depends(get_current_user),
     supabase: Client = Depends(get_supabase_client)
 ):
+    org_id = get_user_organization_id(supabase, user)
+    verify_contract_access(supabase, contract_id, org_id)
     doc_res = supabase.table("contract_documents").select("obligation_extraction_status, obligation_extraction_error").eq("contract_id", contract_id).execute()
     
     if not doc_res.data:
@@ -146,22 +150,14 @@ def get_obligation_status(
         "error": doc_res.data[0].get("obligation_extraction_error")
     }
 
-@router.get("/all/obligations")
-def get_all_obligations(
-    user = Depends(get_current_user),
-    supabase: Client = Depends(get_supabase_client)
-):
-    """Get all obligations for the organization's contracts for the Obligation Center dashboard"""
-    # RLS limits to the user's org
-    obs_res = supabase.table("obligations").select("*, contracts(title)").order("due_date", nulls_last=True).execute()
-    return obs_res.data
-
 @router.get("/{contract_id}/obligations")
 def get_contract_obligations(
     contract_id: str,
     user = Depends(get_current_user),
     supabase: Client = Depends(get_supabase_client)
 ):
+    org_id = get_user_organization_id(supabase, user)
+    verify_contract_access(supabase, contract_id, org_id)
     obs_res = supabase.table("obligations").select("*").eq("contract_id", contract_id).order("created_at").execute()
     
     # We return the list even if empty, as the status endpoint dictates if it's done
@@ -172,6 +168,7 @@ class ObligationUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     due_date: str | None = None
+    owner_email: str | None = None
 
 @router.patch("/obligations/{obligation_id}")
 def update_obligation(
@@ -180,13 +177,13 @@ def update_obligation(
     user = Depends(get_current_user),
     supabase: Client = Depends(get_supabase_client)
 ):
-    # The RLS ensures they can only update if they belong to the org
+    org_id = get_user_organization_id(supabase, user)
     update_dict = {k: v for k, v in update_data.model_dump().items() if v is not None}
     
     if not update_dict:
          return {"message": "Nothing to update"}
          
-    res = supabase.table("obligations").update(update_dict).eq("id", obligation_id).execute()
+    res = supabase.table("obligations").update(update_dict).eq("id", obligation_id).eq("organization_id", org_id).execute()
     if not res.data:
          raise HTTPException(status_code=404, detail="Obligation not found or access denied")
          

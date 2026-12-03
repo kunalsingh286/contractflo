@@ -13,6 +13,10 @@ class ContractBase(BaseModel):
     renewal_date: date | None = None
     counterparty: str | None = None
     description: str | None = None
+    contract_value: float | None = None
+    currency: str | None = "USD"
+    auto_renew: bool | None = False
+    owner_email: str | None = None
 
 class ContractCreate(ContractBase):
     tags: list[str] | None = []
@@ -26,6 +30,10 @@ class ContractUpdate(BaseModel):
     renewal_date: date | None = None
     counterparty: str | None = None
     description: str | None = None
+    contract_value: float | None = None
+    currency: str | None = None
+    auto_renew: bool | None = None
+    owner_email: str | None = None
     tags: list[str] | None = None
 
 class ContractResponse(ContractBase):

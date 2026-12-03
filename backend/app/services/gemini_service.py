@@ -2,7 +2,6 @@ import json
 import os
 
 import google.generativeai as genai
-from pydantic import BaseModel, Field
 
 # Configure Gemini
 api_key = os.getenv("GEMINI_API_KEY")
@@ -62,7 +61,17 @@ RULES:
 """
 
 def extract_contract_intelligence(text: str) -> dict:
-    model_name = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+    # Try OpenAI gpt-4o-mini if configured
+    if os.getenv("OPENAI_API_KEY"):
+        try:
+            from app.services.openai_service import openai_extract_intelligence
+            data = openai_extract_intelligence(text)
+            data["model_name"] = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            return data
+        except Exception as e:
+            print(f"OpenAI extraction failed, falling back to Gemini: {e}")
+
+    model_name = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
     model = genai.GenerativeModel(model_name)
     
     response = model.generate_content(
@@ -75,7 +84,9 @@ def extract_contract_intelligence(text: str) -> dict:
     
     try:
         data = json.loads(response.text)
+        data["model_name"] = model_name
         return data
     except Exception as e:
         raise ValueError(f"Failed to parse Gemini response: {e}")
+
 

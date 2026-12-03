@@ -9,13 +9,17 @@ from supabase import Client, create_client
 
 security = HTTPBearer()
 
+def _clean_env(name: str) -> str:
+    return (os.environ.get(name) or "").strip().strip('"').strip("'")
+
+
 def get_supabase_client() -> Client:
-    supabase_url = os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
-    supabase_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    supabase_url = _clean_env("SUPABASE_URL") or _clean_env("NEXT_PUBLIC_SUPABASE_URL")
+    supabase_key = _clean_env("SUPABASE_SERVICE_ROLE_KEY")
     if not supabase_url or not supabase_key:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Supabase credentials not configured",
+            detail="Supabase credentials not configured (check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)",
         )
     return create_client(supabase_url, supabase_key)
 

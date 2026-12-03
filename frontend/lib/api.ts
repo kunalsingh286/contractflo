@@ -34,7 +34,17 @@ export async function fetchAPI(endpoint: string, options: RequestInit = {}) {
   })
 
   if (!response.ok) {
-    throw new Error(`API Error: ${response.status} ${response.statusText}`)
+    let message = `API Error: ${response.status} ${response.statusText}`.trim()
+    try {
+      const errBody = await response.json()
+      const detail = errBody?.detail || errBody?.error?.message
+      if (detail) {
+        message = typeof detail === 'string' ? detail : JSON.stringify(detail)
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(message)
   }
 
   return response.json()

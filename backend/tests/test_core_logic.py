@@ -1,3 +1,4 @@
+from app.core.config import Settings
 from app.services.analytics_service import _safe_parse_date
 from app.services.embedding_service import chunk_markdown
 from app.services.risk_scoring import calculate_risk_score
@@ -67,3 +68,10 @@ def test_safe_parse_date():
     assert str(_safe_parse_date("2027-03-15")) == "2027-03-15"
     assert _safe_parse_date("not-a-date") is None
     assert _safe_parse_date(None) is None
+
+
+def test_cors_origins_parses_csv_and_json():
+    csv_cfg = Settings(CORS_ORIGINS="https://contractflo.vercel.app/, http://localhost:3000")
+    assert csv_cfg.CORS_ORIGINS == ["https://contractflo.vercel.app", "http://localhost:3000"]
+    json_cfg = Settings(CORS_ORIGINS='["https://example.com/"]')
+    assert json_cfg.CORS_ORIGINS == ["https://example.com"]

@@ -80,9 +80,9 @@ def get_hybrid_context(supabase, organization_id: str, contract_id: str, query: 
         
     # 2. Fetch Semantic Chunks
     try:
-        from app.services.embedding_service import embedding_model
-        
-        embeddings_generator = embedding_model.embed([query])
+        from app.services.embedding_service import get_embedding_model
+
+        embeddings_generator = get_embedding_model().embed([query])
         query_embedding = list(embeddings_generator)[0].tolist()
         
         rpc_res = supabase.rpc(

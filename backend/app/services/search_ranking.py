@@ -95,10 +95,10 @@ def perform_hybrid_search(
     q_str = filters.get("semantic_query", "").strip()
     if q_str:
         try:
-            from app.services.embedding_service import embedding_model
-            
+            from app.services.embedding_service import get_embedding_model
+
             # 1. Embed the search query
-            embeddings_generator = embedding_model.embed([q_str])
+            embeddings_generator = get_embedding_model().embed([q_str])
             query_embedding = list(embeddings_generator)[0].tolist()
             
             # 2. Call the Supabase RPC function for similarity search

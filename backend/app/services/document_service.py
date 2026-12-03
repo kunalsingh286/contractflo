@@ -80,12 +80,15 @@ def extract_text_from_storage(storage_path: str) -> str:
         if len(fast_text.strip()) >= 100:
             return fast_text
 
-        # 2. Fallback to Docling (handles scanned PDFs / OCR)
-        from docling.document_converter import DocumentConverter
+        # 2. Fallback to Docling if installed (handles scanned PDFs / OCR)
+        try:
+            from docling.document_converter import DocumentConverter
 
-        converter = DocumentConverter()
-        result = converter.convert(temp_file_path)
-        return result.document.export_to_markdown()
+            converter = DocumentConverter()
+            result = converter.convert(temp_file_path)
+            return result.document.export_to_markdown()
+        except ImportError:
+            return fast_text
     finally:
         if os.path.exists(temp_file_path):
             os.remove(temp_file_path)

@@ -4,9 +4,16 @@ from fastembed import TextEmbedding
 
 from app.api.deps import get_supabase_client
 
-# Load model globally to avoid reloading on every upload
-# BAAI/bge-small-en-v1.5 outputs 384-dimensional embeddings
-embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+# Lazy-loaded singleton so Uvicorn boots fast under 512MB RAM on free tiers
+_embedding_model: TextEmbedding | None = None
+
+
+def get_embedding_model() -> TextEmbedding:
+    """Return cached fastembed TextEmbedding model, initializing on first use."""
+    global _embedding_model
+    if _embedding_model is None:
+        _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+    return _embedding_model
 
 def chunk_markdown(text: str, max_chunk_length: int = 1000) -> list[dict]:
     """
@@ -90,7 +97,7 @@ def process_document_embeddings(organization_id: str, contract_id: str, document
         # Remove stale chunks for this contract before re-indexing
         supabase.table("contract_chunks").delete().eq("contract_id", contract_id).execute()
 
-        embeddings_generator = embedding_model.embed(documents)
+        embeddings_generator = get_embedding_model().embed(documents)
         embeddings = list(embeddings_generator)
 
         records = []
